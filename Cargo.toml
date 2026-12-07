@@ -10,7 +10,7 @@ directories = "6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-winrt-notification = "0.8.1"
-tray-icon = "0.26.1"
+tray-icon = "0.28.0"
 global-hotkey = "0.10.0"
 winreg = "0.56.0"
 futures = "0.3.34"
