@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Fixed
+* „29.02.“ ohne Jahr wird im Datumsfeld und in der Schnelleingabe als nächster 29. Februar erkannt, statt in Jahren ohne Schalttag ignoriert zu werden.
+* Markdown-Export: Titel wie „CON“ oder „NUL“, die unter Windows keine Dateinamen sein dürfen, sowie Punkte am Ende und sehr lange Titel ergeben gültige Dateinamen.
+* Zwei Backups in derselben Sekunde (etwa nach einer Migration) überschreiben sich nicht mehr gegenseitig.
+* Einstellungen, Notizverlauf und Backups werden ersetzt, ohne dass die alte Datei vorher kurz fehlt; ein Absturz in diesem Moment kann sie nicht mehr verlieren.
+
 ## 1.2.2
 
 ### Added

@@ -208,13 +208,11 @@ pub fn parse(input: &str, today: NaiveDate) -> Option<NaiveDate> {
                 NaiveDate::from_ymd_opt(year, month, day)
             }
             None => {
-                // Without a year: the next occurrence that is not in the past.
-                let this = NaiveDate::from_ymd_opt(today.year(), month, day)?;
-                if this >= today {
-                    Some(this)
-                } else {
-                    NaiveDate::from_ymd_opt(today.year() + 1, month, day)
-                }
+                // Without a year: the next occurrence that is not in the past. 29.02. may
+                // be up to eight years away (e.g. 2097 -> 2104), invalid days never match.
+                (0..=8)
+                    .filter_map(|offset| NaiveDate::from_ymd_opt(today.year() + offset, month, day))
+                    .find(|date| *date >= today)
             }
         };
     }
@@ -291,6 +289,14 @@ mod tests {
         assert_eq!(relative(d(2026, 11, 13), today, f), "In 3 Tagen");
         assert_eq!(relative(d(2026, 11, 20), today, f), "Fr., 20. Nov.");
         assert_eq!(relative(d(2027, 1, 5), today, f), "5. Jan. 2027");
+    }
+
+    #[test]
+    fn leap_day_without_year_finds_the_next_leap_year() {
+        assert_eq!(parse("29.02.", d(2026, 11, 10)), Some(d(2028, 2, 29)));
+        assert_eq!(parse("29.2", d(2028, 2, 1)), Some(d(2028, 2, 29)));
+        assert_eq!(parse("29.02.", d(2028, 3, 1)), Some(d(2032, 2, 29)));
+        assert_eq!(parse("31.04.", d(2026, 11, 10)), None);
     }
 
     #[test]
