@@ -546,13 +546,36 @@ pub fn file_stem(title: &str) -> String {
             }
         })
         .collect();
-    let stem = stem.trim_matches('-');
+    // Windows rejects trailing dots and very long names; keep the stem short enough
+    // for typical export folders.
+    let stem: String = stem
+        .trim_matches('-')
+        .chars()
+        .take(MAX_STEM_CHARS)
+        .collect();
+    let stem = stem.trim_end_matches(['-', '.']);
     if stem.is_empty() {
-        "update".into()
+        return "update".into();
+    }
+    // Device names such as `CON` or `com1.notes` cannot be used as file names on Windows;
+    // only the part before the first dot counts, so the prefix goes in front.
+    let base = stem
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    let reserved = matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (base.len() == 4
+            && (base.starts_with("COM") || base.starts_with("LPT"))
+            && base.as_bytes()[3].is_ascii_digit());
+    if reserved {
+        format!("update-{stem}")
     } else {
         stem.to_owned()
     }
 }
+
+const MAX_STEM_CHARS: usize = 80;
 
 #[cfg(test)]
 mod tests {
@@ -563,6 +586,21 @@ mod tests {
         let mut out = text.to_owned();
         out.replace_range(edit.range.clone(), &edit.text);
         out
+    }
+
+    #[test]
+    fn file_stem_produces_names_windows_accepts() {
+        assert_eq!(file_stem("Release 1.2: Notizen?"), "Release-1.2--Notizen");
+        assert_eq!(file_stem("  "), "update");
+        assert_eq!(file_stem(".."), "update");
+        assert_eq!(file_stem("Version 2."), "Version-2");
+        assert_eq!(file_stem("CON"), "update-CON");
+        assert_eq!(file_stem("nul"), "update-nul");
+        assert_eq!(file_stem("com1.notes"), "update-com1.notes");
+        assert_eq!(file_stem("Console"), "Console");
+        assert_eq!(file_stem("COM"), "COM");
+        let long = file_stem(&"ä".repeat(200));
+        assert_eq!(long.chars().count(), MAX_STEM_CHARS);
     }
 
     #[test]

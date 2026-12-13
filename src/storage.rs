@@ -90,16 +90,16 @@ fn backup_before_migration(path: &Path, bytes: &[u8], from: u32) -> io::Result<(
     Ok(())
 }
 
-/// Writes any file atomically (temp file, then rename).
+/// Writes any file atomically (temp file, then rename). `fs::rename` replaces an existing
+/// target on Windows as well, so the old file stays in place until the new one is complete.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(".tmp");
     let temporary = path.with_file_name(name);
     write_sync(&temporary, bytes)?;
-    if path.exists() {
-        fs::remove_file(path)?;
-    }
-    fs::rename(&temporary, path)
+    fs::rename(&temporary, path).inspect_err(|_| {
+        let _ = fs::remove_file(&temporary);
+    })
 }
 
 /// Reads a JSON backup (for preview/import).
@@ -260,7 +260,14 @@ fn write_backup_bytes(path: &Path, bytes: &[u8], schema: u32, pinned: bool) -> i
     fs::create_dir_all(&dir)?;
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let suffix = if pinned { "-manual" } else { "" };
-    let target = dir.join(format!("workspace-{stamp}-v{schema}{suffix}.json"));
+    // Two backups within the same second (e.g. migration and first automatic backup)
+    // must not overwrite each other.
+    let mut target = dir.join(format!("workspace-{stamp}-v{schema}{suffix}.json"));
+    let mut n = 2;
+    while target.exists() {
+        target = dir.join(format!("workspace-{stamp}-v{schema}-{n}{suffix}.json"));
+        n += 1;
+    }
     write_atomic(&target, bytes)?;
     Ok(target)
 }
@@ -511,6 +518,36 @@ mod tests {
     }
 
     use chrono::NaiveDate;
+
+    #[test]
+    fn write_atomic_replaces_existing_files_and_leaves_no_temp_file() {
+        let path = temp_path("atomic");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        write_atomic(&path, b"alt").unwrap();
+        write_atomic(&path, b"neu").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"neu");
+        assert!(!path.with_file_name("workspace.json.tmp").exists());
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn backups_in_the_same_second_do_not_overwrite_each_other() {
+        let path = temp_path("same-second");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let first = write_backup_bytes(&path, b"eins", 8, false).unwrap();
+        let second = write_backup_bytes(&path, b"zwei", 8, false).unwrap();
+        let pinned = write_backup_bytes(&path, b"drei", 8, true).unwrap();
+        let pinned_again = write_backup_bytes(&path, b"vier", 8, true).unwrap();
+        // Holds even if the clock ticked between the calls.
+        assert_ne!(first, second);
+        assert_ne!(pinned, pinned_again);
+        assert_eq!(fs::read(&first).unwrap(), b"eins");
+        assert_eq!(fs::read(&second).unwrap(), b"zwei");
+        let listed = list_backups(&path);
+        assert_eq!(listed.len(), 4);
+        assert_eq!(listed.iter().filter(|b| b.pinned).count(), 2);
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
 
     fn temp_path(label: &str) -> PathBuf {
         std::env::temp_dir()
